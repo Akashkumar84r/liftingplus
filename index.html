@@ -1,0 +1,240 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Crane Lift Planner</title>
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <!-- Side popup stack (errors & auth notifications) -->
+  <div id="sidePopupStack" class="side-popup-stack" aria-live="polite" aria-atomic="true"></div>
+
+  <!-- 1. Login Screen -->
+  <section id="authLoginScreen" class="auth-screen" aria-labelledby="loginTitle">
+    <div class="auth-card">
+      <div class="auth-brand">
+        <div class="auth-logo" aria-hidden="true">
+          <svg viewBox="0 0 32 32" width="28" height="28" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M5 27h22"/>
+            <path d="M9 27V11l14-5v7"/>
+            <path d="M9 11h7"/>
+            <path d="M23 13v5"/>
+            <path d="M21 18a2 2 0 1 0 4 0"/>
+          </svg>
+        </div>
+        <div>
+          <h1 id="loginTitle">Crane Lift Planner</h1>
+          <p class="auth-sub">Sign in to access crane load charts &amp; lift simulation</p>
+        </div>
+      </div>
+
+      <div id="loginConfigNote" class="auth-notice" hidden>
+        <strong>Firebase setup pending:</strong> Add your project keys to <code>js/firebase-config.js</code> to activate sign-in.
+      </div>
+
+      <div id="loginForm" class="auth-form">
+        <label for="loginId">Login ID or Email ID
+          <input id="loginId" name="cid_entry" type="text" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" data-lpignore="true" data-1p-ignore="true" placeholder="e.g. operator01 or name@company.com" required>
+        </label>
+
+        <label for="loginPassword">Password
+          <div class="pw-wrap">
+            <input id="loginPassword" name="cpin_entry" class="pw-masked" type="text" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" data-lpignore="true" data-1p-ignore="true" placeholder="Enter your password" required>
+            <button id="togglePw" type="button" class="pw-toggle" aria-label="Show password">Show</button>
+          </div>
+        </label>
+
+        <button id="loginSubmit" type="button" class="btn full">Sign In</button>
+      </div>
+
+      <p class="auth-foot-note">Secured by Google Firebase Authentication &middot; Units: m, t, deg</p>
+    </div>
+  </section>
+
+  <!-- 2. Login / Logout Buffer Screen -->
+  <section id="authBufferScreen" class="auth-screen" aria-live="polite" hidden>
+    <div class="auth-card auth-center">
+      <div class="buffer-spinner" aria-hidden="true"></div>
+      <h2 id="bufferTitle">Please wait...</h2>
+      <p id="bufferMsg" class="auth-sub">Verifying your session.</p>
+    </div>
+  </section>
+
+  <!-- 3. Error Screen -->
+  <section id="authErrorScreen" class="auth-screen" role="alert" hidden>
+    <div class="auth-card auth-center">
+      <div class="auth-status-badge error" aria-hidden="true">!</div>
+      <h2 id="errorTitle">Unable to sign in</h2>
+      <p id="errorMsg" class="auth-sub">An authentication error occurred.</p>
+      <p id="errorCode" class="error-code" hidden></p>
+      <div class="auth-actions">
+        <button id="errorBackBtn" type="button" class="btn">Back to Login</button>
+        <button id="errorRetryBtn" type="button" class="btn ghost">Retry Connection</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- 4. Logout Thank-You Screen -->
+  <section id="authLogoutScreen" class="auth-screen" aria-labelledby="logoutTitle" hidden>
+    <div class="auth-card auth-center">
+      <div class="auth-status-badge ok" aria-hidden="true">&#10003;</div>
+      <h2 id="logoutTitle">Thank you for using Crane Lift Planner</h2>
+      <p class="auth-sub">You have been signed out safely. Always verify final lift plans against the manufacturer's official load chart and crane LMI.</p>
+      <div class="auth-actions">
+        <button id="returnLoginBtn" type="button" class="btn full">Return to Login</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- 5. Authenticated App Shell -->
+  <div id="appShell" class="app-shell" hidden>
+    <div id="demoBanner" class="banner demo" role="note" hidden>
+      <strong>DEMO DATA.</strong> The cranes and capacities shown here are dummy numbers for testing the screen. Do not use them for any real lift.
+    </div>
+
+    <main class="layout">
+      <!-- Left column: stays fixed on desktop while the right column scrolls -->
+      <aside class="card inputs" id="inputs" aria-labelledby="inTitle">
+        <h2 id="inTitle">Lift inputs</h2>
+        <p class="hint">Only the crane is required. Leave anything you don't know as <em>Any</em> or blank and you still get every matching result.</p>
+
+        <label>Crane model
+          <select id="crane" autocomplete="off"></select>
+        </label>
+        <label>Configuration
+          <select id="config" autocomplete="off"></select>
+        </label>
+        <label>Attachment
+          <select id="att" autocomplete="off"></select>
+        </label>
+        <div class="row2">
+          <label>Main boom (m)
+            <select id="boom" autocomplete="off"></select>
+          </label>
+          <label>Jib (m)
+            <select id="jib" autocomplete="off"></select>
+          </label>
+        </div>
+        <div class="row2">
+          <label>Jib offset (&deg;)
+            <select id="off" autocomplete="off"></select>
+          </label>
+          <label>Boom angle (&deg;)
+            <input id="angle" type="number" inputmode="decimal" min="0" max="90" step="0.1" autocomplete="off" placeholder="optional">
+          </label>
+        </div>
+        <label>Working radius (m)
+          <input id="radius" type="number" inputmode="decimal" min="0" step="0.1" autocomplete="off" placeholder="optional">
+        </label>
+        <button id="reset" type="button" class="btn ghost">Reset inputs</button>
+        <div id="craneSummary" class="crane-summary" aria-label="Selected crane overview"></div>
+
+        <div id="profileWrap" class="profile-wrap">
+          <button id="profileBtn" type="button" class="profile-btn" aria-haspopup="true" aria-expanded="false" aria-label="Open profile and website details">
+            <span class="profile-avatar" id="profileAvatarTxt" aria-hidden="true">CR</span>
+            <span class="profile-btn-meta">
+              <strong id="profileBtnName">Operator</strong>
+              <span>Account &amp; details</span>
+            </span>
+            <svg class="profile-caret" viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
+              <path d="M4 10l4-4 4 4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+            </svg>
+          </button>
+
+          <div id="profileMenu" class="profile-menu" role="dialog" aria-label="Account and website details" hidden>
+            <div class="pm-user">
+              <div class="pm-badge" aria-hidden="true">
+                <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <circle cx="12" cy="8" r="4"/>
+                  <path d="M4 20c0-4 3.6-6 8-6s8 2 8 6"/>
+                </svg>
+              </div>
+              <div class="pm-user-meta">
+                <strong id="profileUser">Operator</strong>
+                <span id="profileSub">Signed in</span>
+              </div>
+            </div>
+
+            <div class="pm-section">
+              <h3>Website details</h3>
+              <p class="pm-app-name"><strong>Crane Lift Planner</strong> &middot; Load chart lookup &amp; live animated side-view simulation.</p>
+              <div id="profileStats" class="pm-stats"></div>
+              <p class="pm-note">Planning aid only. Manufacturer's official load chart and crane LMI always take precedence.</p>
+            </div>
+
+            <div class="pm-actions">
+              <button id="profileAuthBtn" type="button" class="btn danger-outline full">Log out</button>
+            </div>
+          </div>
+        </div>
+      </aside>
+
+      <!-- Right column: scrolls -->
+      <div class="content">
+        <section class="card stage" aria-label="Crane diagram">
+          <div id="readout" class="readout"></div>
+          <div id="notes" class="notes"></div>
+          <svg id="diagram" viewBox="0 0 1000 500" role="img" aria-label="Crane side view diagram">
+            <defs>
+              <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0" stop-color="#edf6f0"/>
+                <stop offset="1" stop-color="#fbfdfb"/>
+              </linearGradient>
+            </defs>
+            <g id="scene"></g>
+          </svg>
+          <div class="controls">
+            <button id="play" type="button" class="btn">&#9654; Play chart</button>
+            <label class="sl"><span id="sliderLbl">Radius</span>
+              <input id="slider" type="range" min="0" max="10" step="0.1" value="0">
+              <output id="sliderOut">&ndash;</output>
+            </label>
+          </div>
+          <div class="curveWrap">
+            <h3 id="curveTitle">Capacity vs radius</h3>
+            <svg id="curve" viewBox="0 0 640 262" role="img" aria-label="Capacity versus radius chart"></svg>
+          </div>
+        </section>
+
+        <section class="card results" aria-labelledby="resTitle">
+          <div class="resHead">
+            <h2 id="resTitle">Matching chart entries</h2>
+            <span id="resCount" class="count"></span>
+          </div>
+          <p class="hint">Tap a row to show it in the diagram.</p>
+          <div class="tableWrap">
+            <table id="resTable">
+              <thead></thead>
+              <tbody></tbody>
+            </table>
+          </div>
+        </section>
+      </div>
+    </main>
+
+    <footer class="foot" role="note">
+      <p class="foot-warn"><strong>Planning aid only.</strong> Always confirm against the manufacturer's official load chart and the crane's LMI. Capacities are looked up from the chart data; nothing is interpolated: a radius or boom angle that falls between two chart entries takes the <em>lower</em> of the two capacities.</p>
+      <p class="foot-sub">Crane Lift Planner &middot; data from manufacturer load charts &middot; verify before every lift</p>
+      <p class="foot-sub">&copy; 2026 Akash Kumar Sahu &middot; 2026 Build</p>
+    </footer>
+
+    <!-- Mobile only: live summary bar, tap to jump back to the inputs -->
+    <button id="miniBar" class="miniBar" type="button" aria-label="Show lift inputs" hidden>
+      <span class="mb"><i>SWL</i><b id="mbSwl">&ndash;</b></span>
+      <span class="mb"><i>Radius</i><b id="mbR">&ndash;</b></span>
+      <span class="mb"><i>Boom</i><b id="mbB">&ndash;</b></span>
+      <span class="mb"><i>Angle</i><b id="mbA">&ndash;</b></span>
+      <span class="mbGo" aria-hidden="true">&#9650; Inputs</span>
+    </button>
+  </div>
+
+  <!-- Firebase App + Auth (compat SDK works in static HTML without a bundler) -->
+  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
+  <script src="js/firebase-config.js"></script>
+  <script src="data/crane_data.js"></script>
+  <script src="js/app.js"></script>
+  <script src="js/auth.js"></script>
+</body>
+</html>
