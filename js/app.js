@@ -51,7 +51,7 @@
     count: $('resCount')
   };
 
-  var S = { selKey: null, timer: null, worldCrane: null, sliderKey: null };
+  var S = { selKey: null, timer: null, worldCrane: null, sliderKey: null, userR: null, userA: null, tableTimer: null };
   var reduceMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
   /* ------------------------------------------------------------------ */
@@ -146,10 +146,14 @@
 
     var btn = document.createElement('button');
     btn.type = 'button';
+    btn.id = el.id + '_btn';
     btn.className = 'csel-btn';
     btn.setAttribute('aria-haspopup', 'listbox');
     btn.setAttribute('aria-expanded', 'false');
     btn.innerHTML = '<span class="csel-val"></span><svg class="csel-chev" viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M4 6l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+
+    var parentLbl = el.closest('label');
+    if (parentLbl) parentLbl.htmlFor = btn.id;
 
     var panel = document.createElement('div');
     panel.className = 'csel-panel';
@@ -851,7 +855,28 @@
     return r;
   }
 
-  function updateStage(c) {
+  function smoothChartAngle(g, key, off, isLuff) {
+    var angPts = g.pts.filter(function (p) { return p.boom_angle_deg != null; });
+    if (angPts.length) {
+      if (isLuff && angPts.every(function (p) { return eq(p.boom_angle_deg, angPts[0].boom_angle_deg); })) {
+        return { a: angPts[0].boom_angle_deg, limited: null };
+      }
+      if (key <= angPts[0].radius_m + EPS) return { a: angPts[0].boom_angle_deg, limited: null };
+      var last = angPts[angPts.length - 1];
+      if (key >= last.radius_m - EPS) return { a: last.boom_angle_deg, limited: null };
+      for (var i = 1; i < angPts.length; i++) {
+        var p0 = angPts[i - 1], p1 = angPts[i];
+        if (key <= p1.radius_m + EPS) {
+          var span = p1.radius_m - p0.radius_m;
+          var t = span > EPS ? (key - p0.radius_m) / span : 0;
+          return { a: p0.boom_angle_deg + (p1.boom_angle_deg - p0.boom_angle_deg) * clamp(t, 0, 1), limited: null };
+        }
+      }
+    }
+    return solveAngle(key, g.b, g.j, isLuff ? rad(22) : rad(g.o), off);
+  }
+
+  function updateStage(c, opts) {
     var g = selectedGroup();
     if (!g) {
       setReadout([]); setNotes(c.notes.concat([{ t: 'No chart data matches these inputs.', bad: true }]));
@@ -886,9 +911,8 @@
       ang = key; R = geomRadius(rad(ang), g.b, g.j, rad(g.o), off);
     } else {
       R = key;
-      if (exact && lk.pt.boom_angle_deg != null) ang = lk.pt.boom_angle_deg;
-      else if (isLuff && g.pts[0] && g.pts[0].boom_angle_deg != null) ang = g.pts[0].boom_angle_deg;
-      else { var sol = solveAngle(R, g.b, g.j, isLuff ? rad(22) : rad(g.o), off); ang = sol.a; limited = sol.limited; }
+      var sol = smoothChartAngle(g, R, off, isLuff);
+      ang = sol.a; limited = sol.limited;
     }
     if (g.j > 0.2) {
       if (isLuff) {
@@ -930,7 +954,9 @@
       { k: 'Boom angle', v: f1(ang) + '°' },
       { k: 'Tip height', v: f1(H) + ' m' }
     ];
-    if (lk.pt && lk.pt.parts_of_line) tiles.push({ k: 'Max parts of line', v: String(lk.pt.parts_of_line) });
+    if (g.pts.some(function (p) { return p.parts_of_line != null; })) {
+      tiles.push({ k: 'Max parts of line', v: (lk.pt && lk.pt.parts_of_line) ? String(lk.pt.parts_of_line) : '–' });
+    }
     if (cfg.counterweight_label || cfg.counterweight_t != null) {
       var cl = cfg.counterweight_label ? String(cfg.counterweight_label) : f1(cfg.counterweight_t);
       tiles.push({ k: 'Counterweight', v: cl + (/t$/i.test(cl) ? '' : ' t') });
@@ -949,7 +975,8 @@
       if (S.worldCrane !== g.crane) cur = null;      // new crane: redraw instantly, no tween from the old one
       setupWorld(g, cfg); S.worldCrane = g.crane; S.worldKey = g.key;
     }
-    animateTo({ a: rad(ang), L: g.b, J: g.j, o: visO, R: R, H: H, meta: { crane: crane, cfg: cfg, capTxt: capTxt, jibOffDeg: g.o, isLuffing: isLuff } }, 460);
+    var ms = (opts && opts.instant) ? 0 : 420;
+    animateTo({ a: rad(ang), L: g.b, J: g.j, o: visO, R: R, H: H, meta: { crane: crane, cfg: cfg, capTxt: capTxt, jibOffDeg: g.o, isLuffing: isLuff } }, ms);
     renderCurve(g, key, lk);
   }
 
@@ -999,16 +1026,17 @@
   /* ------------------------------------------------------------------ */
   /* Update cycle + events                                               */
   /* ------------------------------------------------------------------ */
-  function update() {
+  function update(opts) {
     var c = computeAll();
     S.groups = c.groups;
     if (!c.groups.some(function (g) { return g.key === S.selKey; })) S.selKey = c.groups.length ? c.groups[0].key : null;
     updateCraneSummary();
-    renderTable(c);
-    updateStage(c);
+    if (!(opts && opts.skipTable)) renderTable(c);
+    updateStage(c, opts);
   }
 
   function stopPlay() {
+    clearTimeout(S.tableTimer);
     if (S.timer) { clearInterval(S.timer); S.timer = null; }
     E.play.innerHTML = '&#9654; Play chart';
   }
@@ -1018,19 +1046,42 @@
     var g = selectedGroup();
     if (!g) return;
     var byAngle = g.mode === 'angle';
-    var seq = g.pts.slice();
-    if (byAngle) seq.reverse();                      // steep (short radius) -> flat (long radius)
+    var off = (craneMap[g.crane] && craneMap[g.crane].pivot_offset_m) || 0;
+    var targetR = S.userR, targetA = S.userA;
+    var hasTarget = (targetR != null || targetA != null);
+    var seq = [];
+
+    if (byAngle) {
+      var allAng = g.pts.slice().reverse(); // steep (short radius) -> flat (long radius)
+      if (hasTarget) {
+        var goalA = targetA != null ? targetA : solveAngle(targetR, g.b, g.j, rad(g.o), off).a;
+        allAng.forEach(function (p) { if (p.boom_angle_deg > goalA + EPS) seq.push({ a: p.boom_angle_deg, r: null }); });
+        seq.push(targetA != null ? { a: targetA, r: null } : { a: null, r: targetR });
+      } else {
+        allAng.forEach(function (p) { seq.push({ a: p.boom_angle_deg, r: null }); });
+      }
+    } else {
+      if (hasTarget) {
+        var goalR = targetR != null ? targetR : geomRadius(rad(targetA), g.b, g.j, rad(g.o), off);
+        g.pts.forEach(function (p) { if (p.radius_m < goalR - EPS) seq.push({ r: p.radius_m, a: null }); });
+        seq.push(targetR != null ? { r: targetR, a: null } : { r: null, a: targetA });
+      } else {
+        g.pts.forEach(function (p) { seq.push({ r: p.radius_m, a: null }); });
+      }
+    }
+
+    if (!seq.length) return;
     var i = 0;
     E.play.innerHTML = '&#9632; Stop';
     var tick = function () {
       if (i >= seq.length) { stopPlay(); return; }
-      if (byAngle) { E.angle.value = seq[i].boom_angle_deg; E.radius.value = ''; }
-      else { E.radius.value = seq[i].radius_m; }
-      i++;
+      var step = seq[i++];
+      E.radius.value = step.r != null ? step.r : '';
+      E.angle.value = step.a != null ? step.a : '';
       update();
     };
     tick();
-    S.timer = setInterval(tick, 1300);
+    S.timer = setInterval(tick, 750);
   }
 
   function resetFiltersAndInputs() {
@@ -1040,6 +1091,7 @@
       syncCustomSelect(E[k]);
     });
     E.radius.value = ''; E.angle.value = '';
+    S.userR = null; S.userA = null;
     S.selKey = null; S.sliderKey = null; S.worldCrane = null; S.worldKey = null; cur = null;
     refreshOptions();
     update();
@@ -1077,7 +1129,12 @@
   }
 
   function onFilterChange() { stopPlay(); S.sliderKey = null; refreshOptions(); update(); }
-  function onNumberChange() { stopPlay(); update(); }
+  function onNumberChange() {
+    stopPlay();
+    S.userR = parse(E.radius.value);
+    S.userA = parse(E.angle.value);
+    update();
+  }
 
   function init() {
     if (D.meta && D.meta.demo) $('demoBanner').hidden = false;
@@ -1109,9 +1166,15 @@
     E.slider.addEventListener('input', function () {
       stopPlay();
       var g = selectedGroup();
-      if (g && g.mode === 'angle') { E.angle.value = E.slider.value; E.radius.value = ''; }
-      else E.radius.value = E.slider.value;
-      update();
+      if (g && g.mode === 'angle') { E.angle.value = E.slider.value; E.radius.value = ''; S.userA = parse(E.angle.value); S.userR = null; }
+      else { E.radius.value = E.slider.value; S.userR = parse(E.radius.value); S.userA = null; }
+      update({ instant: true, skipTable: true });
+      clearTimeout(S.tableTimer);
+      S.tableTimer = setTimeout(function () { renderTable(computeAll()); }, 140);
+    });
+    E.slider.addEventListener('change', function () {
+      clearTimeout(S.tableTimer);
+      renderTable(computeAll());
     });
     E.play.addEventListener('click', togglePlay);
     E.reset.addEventListener('click', onResetAll);
