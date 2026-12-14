@@ -12,6 +12,7 @@
     login: $("authLoginScreen"),
     buffer: $("authBufferScreen"),
     error: $("authErrorScreen"),
+    confirm: $("authConfirmScreen"),
     logout: $("authLogoutScreen"),
     app: $("appShell"),
   };
@@ -28,8 +29,11 @@
     errorTitle: $("errorTitle"),
     errorMsg: $("errorMsg"),
     errorCode: $("errorCode"),
+    errorBadge: $("errorBadge"),
     errorBackBtn: $("errorBackBtn"),
     errorRetryBtn: $("errorRetryBtn"),
+    confirmProceedBtn: $("confirmProceedBtn"),
+    confirmCancelBtn: $("confirmCancelBtn"),
     returnLoginBtn: $("returnLoginBtn"),
     sidePopupStack: $("sidePopupStack"),
     profileWrap: $("profileWrap"),
@@ -46,9 +50,13 @@
   var state = {
     firebaseReady: false,
     auth: null,
+    db: null,
     user: null,
     busy: false,
     loggingOut: false,
+    kickedOut: false,
+    pendingUser: null,
+    sessionUnsub: null,
     lastAction: null,
   };
 
@@ -78,14 +86,28 @@
     showScreen("buffer");
   }
 
-  function showErrorScreen(title, message, code) {
+  function showErrorScreen(title, message, code, variant) {
+    var isWarn = variant === "warning";
+    if (el.errorBadge) {
+      el.errorBadge.className =
+        "auth-status-badge " + (isWarn ? "warning" : "error");
+      el.errorBadge.innerHTML = isWarn ? "&#9888;" : "!";
+    }
     if (el.errorTitle)
       el.errorTitle.textContent = title || "Something went wrong";
     if (el.errorMsg)
       el.errorMsg.textContent = message || "Unable to complete authentication.";
     if (el.errorCode) {
-      el.errorCode.textContent = code ? "Error code: " + code : "";
+      el.errorCode.className = "error-code" + (isWarn ? " warning" : "");
+      el.errorCode.textContent = code
+        ? isWarn
+          ? code
+          : "Error code: " + code
+        : "";
       el.errorCode.hidden = !code;
+    }
+    if (el.errorRetryBtn) {
+      el.errorRetryBtn.hidden = isWarn;
     }
     showScreen("error");
   }
@@ -111,7 +133,13 @@
     item.className = "side-popup " + (kind || "error");
     item.setAttribute("role", "alert");
     var icon =
-      kind === "success" ? "&#10003;" : kind === "info" ? "&#9432;" : "!";
+      kind === "success"
+        ? "&#10003;"
+        : kind === "info"
+          ? "&#9432;"
+          : kind === "warning"
+            ? "&#9888;"
+            : "!";
     item.innerHTML =
       '<div class="sp-icon" aria-hidden="true">' +
       icon +
@@ -138,6 +166,15 @@
   /* ------------------------------------------------------------------ */
   /* Profile menu & website details                                      */
   /* ------------------------------------------------------------------ */
+  function formatUserDisplay(user) {
+    var label = (user && (user.email || user.uid)) || "Operator";
+    var settings = window.AUTH_SETTINGS || {};
+    var suffix = settings.loginIdDomain ? "@" + settings.loginIdDomain : "";
+    return suffix && label.toLowerCase().endsWith(suffix.toLowerCase())
+      ? label.slice(0, label.length - suffix.length)
+      : label;
+  }
+
   function updateProfileDetails(user) {
     var D = window.CRANE_DATA || {
       cranes: [],
@@ -164,12 +201,7 @@
 
     if (user) {
       var label = user.email || user.uid || "Operator";
-      var settings = window.AUTH_SETTINGS || {};
-      var suffix = settings.loginIdDomain ? "@" + settings.loginIdDomain : "";
-      var displayId =
-        suffix && label.toLowerCase().endsWith(suffix.toLowerCase())
-          ? label.slice(0, label.length - suffix.length)
-          : label;
+      var displayId = formatUserDisplay(user);
       if (el.profileUser) el.profileUser.textContent = displayId;
       if (el.profileBtnName) el.profileBtnName.textContent = displayId;
       if (el.profileSub) el.profileSub.textContent = label + " · Firebase Auth";
@@ -370,6 +402,10 @@
         window.firebase.initializeApp(cfg);
       }
       state.auth = window.firebase.auth();
+      state.db =
+        typeof window.firebase.firestore === "function"
+          ? window.firebase.firestore()
+          : null;
       state.firebaseReady = true;
       if (el.loginConfigNote) el.loginConfigNote.hidden = true;
       return true;
@@ -386,6 +422,243 @@
       );
       return false;
     }
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* Single-device session lock (latest login kicks out old device)      */
+  /* ------------------------------------------------------------------ */
+  var SID_PREFIX = "cp_sid_";
+
+  function sessionStorageKey(uid) {
+    return SID_PREFIX + String(uid || "");
+  }
+
+  function createSessionId() {
+    if (window.crypto && typeof window.crypto.randomUUID === "function") {
+      return window.crypto.randomUUID();
+    }
+    return (
+      "sid_" +
+      Date.now().toString(36) +
+      "_" +
+      Math.random().toString(36).slice(2, 12)
+    );
+  }
+
+  function getStoredSessionId(uid) {
+    try {
+      return window.localStorage.getItem(sessionStorageKey(uid)) || "";
+    } catch (_) {
+      return "";
+    }
+  }
+
+  function setStoredSessionId(uid, sid) {
+    try {
+      window.localStorage.setItem(sessionStorageKey(uid), sid);
+    } catch (_) {}
+  }
+
+  function clearStoredSessionId(uid) {
+    try {
+      if (uid) window.localStorage.removeItem(sessionStorageKey(uid));
+    } catch (_) {}
+  }
+
+  function stopSessionWatch() {
+    if (typeof state.sessionUnsub === "function") {
+      try {
+        state.sessionUnsub();
+      } catch (_) {}
+      state.sessionUnsub = null;
+    }
+  }
+
+  function claimSession(uid, sid) {
+    setStoredSessionId(uid, sid);
+    if (!state.db) return Promise.resolve({ active: false });
+    return state.db
+      .collection("sessions")
+      .doc(uid)
+      .set({
+        activeSessionId: sid,
+        updatedAt: window.firebase.firestore.FieldValue.serverTimestamp(),
+        device: navigator.userAgent ? navigator.userAgent.slice(0, 120) : "web",
+      })
+      .then(function () {
+        return { active: true };
+      })
+      .catch(function (err) {
+        if (window.console && console.warn) {
+          console.warn("Single-device session claim failed:", err);
+        }
+        showSidePopup(
+          "Single-device lock inactive",
+          "Enable Cloud Firestore & rules in Firebase Console to enforce single-device login.",
+          "warning",
+        );
+        return { active: false, err: err };
+      });
+  }
+
+  function kickOutOldDevice(uid) {
+    if (state.kickedOut || state.loggingOut) return;
+    stopSessionWatch();
+    clearStoredSessionId(uid);
+    state.kickedOut = true;
+    state.busy = true;
+    state.user = null;
+    updateProfileDetails(null);
+    resetLoginInputs();
+    if (window.CraneApp && typeof window.CraneApp.resetAll === "function") {
+      window.CraneApp.resetAll();
+    }
+
+    var finishKick = function () {
+      state.busy = false;
+      showSidePopup(
+        "Logged in on another device",
+        "You were signed out because this account was just signed in elsewhere.",
+        "warning",
+      );
+      showErrorScreen(
+        "Signed out — New device login",
+        "Your account was logged in on another device or browser. Only one active device is allowed at a time, so this device has been signed out.",
+        "Active session moved to another device",
+        "warning",
+      );
+    };
+
+    if (state.auth && state.auth.currentUser) {
+      state.auth.signOut().then(finishKick, finishKick);
+    } else {
+      finishKick();
+    }
+  }
+
+  function watchSession(user, mySid) {
+    stopSessionWatch();
+    if (!state.db || !user) return;
+    var uid = user.uid;
+    state.sessionUnsub = state.db
+      .collection("sessions")
+      .doc(uid)
+      .onSnapshot(
+        function (doc) {
+          if (state.loggingOut || state.kickedOut || !doc || !doc.exists)
+            return;
+          var data = doc.data() || {};
+          if (data.activeSessionId && data.activeSessionId !== mySid) {
+            kickOutOldDevice(uid);
+          }
+        },
+        function (err) {
+          if (window.console && console.warn) {
+            console.warn("Session watcher error:", err);
+          }
+        },
+      );
+  }
+
+  function checkExistingSession(uid) {
+    if (!state.db || !uid) return Promise.resolve({ hasOther: false });
+    var mySid = getStoredSessionId(uid);
+    var ref = state.db.collection("sessions").doc(uid);
+    var inspect = function (doc) {
+      if (doc && doc.exists) {
+        var data = doc.data() || {};
+        if (data.activeSessionId && data.activeSessionId !== mySid) {
+          return { hasOther: true };
+        }
+      }
+      return { hasOther: false };
+    };
+    return ref
+      .get({ source: "server" })
+      .then(inspect)
+      .catch(function () {
+        return ref
+          .get()
+          .then(inspect)
+          .catch(function () {
+            return { hasOther: false };
+          });
+      });
+  }
+
+  function completeSignIn(user, t0) {
+    var sid = createSessionId();
+    return claimSession(user.uid, sid).then(function () {
+      setTimeout(
+        function () {
+          state.busy = false;
+          state.pendingUser = null;
+          state.user = user;
+          updateProfileDetails(user);
+          resetLoginInputs();
+          if (
+            window.CraneApp &&
+            typeof window.CraneApp.resetAll === "function"
+          ) {
+            window.CraneApp.resetAll();
+          }
+          watchSession(user, sid);
+          showScreen("app");
+          showSidePopup(
+            "Login successful",
+            "Signed in as " + formatUserDisplay(user) + ".",
+            "success",
+          );
+        },
+        minWait(t0 || Date.now()),
+      );
+    });
+  }
+
+  function verifyAndWatchSession(user) {
+    if (!user) return Promise.resolve(false);
+    if (!state.db) return Promise.resolve(true);
+
+    var uid = user.uid;
+    var mySid = getStoredSessionId(uid);
+    var docRef = state.db.collection("sessions").doc(uid);
+
+    var checkDoc = function (doc) {
+      if (doc && doc.exists) {
+        var data = doc.data() || {};
+        if (data.activeSessionId && data.activeSessionId !== mySid) {
+          kickOutOldDevice(uid);
+          return false;
+        }
+        if (!data.activeSessionId) {
+          if (!mySid) mySid = createSessionId();
+          return claimSession(uid, mySid).then(function () {
+            watchSession(user, mySid);
+            return true;
+          });
+        }
+        watchSession(user, mySid);
+        return true;
+      }
+      if (!mySid) mySid = createSessionId();
+      return claimSession(uid, mySid).then(function () {
+        watchSession(user, mySid);
+        return true;
+      });
+    };
+
+    return docRef
+      .get({ source: "server" })
+      .then(checkDoc)
+      .catch(function () {
+        return docRef
+          .get()
+          .then(checkDoc)
+          .catch(function () {
+            if (mySid) watchSession(user, mySid);
+            return true;
+          });
+      });
   }
 
   /* ------------------------------------------------------------------ */
@@ -455,19 +728,23 @@
     state.auth
       .signInWithEmailAndPassword(email, pw)
       .then(function (cred) {
-        setTimeout(function () {
-          state.busy = false;
-          state.user = cred.user;
-          updateProfileDetails(cred.user);
-          resetLoginInputs();
-          if (
-            window.CraneApp &&
-            typeof window.CraneApp.resetAll === "function"
-          ) {
-            window.CraneApp.resetAll();
+        state.kickedOut = false;
+        var user = cred.user;
+        return checkExistingSession(user.uid).then(function (res) {
+          if (res && res.hasOther) {
+            setTimeout(function () {
+              state.pendingUser = user;
+              showSidePopup(
+                "Active session found",
+                "Logging in here will log out your previous device.",
+                "warning",
+              );
+              showScreen("confirm");
+            }, minWait(t0));
+            return;
           }
-          showScreen("app");
-        }, minWait(t0));
+          return completeSignIn(user, t0);
+        });
       })
       .catch(function (err) {
         setTimeout(function () {
@@ -487,6 +764,11 @@
   function handleLogout() {
     if (state.busy) return;
     closeProfileMenu();
+    stopSessionWatch();
+    var uid = state.user ? state.user.uid : "";
+    var mySid = uid ? getStoredSessionId(uid) : "";
+    clearStoredSessionId(uid);
+    state.kickedOut = false;
     state.busy = true;
     state.loggingOut = true;
     state.lastAction = "logout";
@@ -504,12 +786,36 @@
           window.CraneApp.resetAll();
         }
         showScreen("logout");
+        showSidePopup(
+          "Logout successful",
+          "You have been signed out safely.",
+          "success",
+        );
       }, minWait(t0));
     };
 
+    var clearRemote = Promise.resolve();
+    if (state.db && uid && mySid) {
+      var ref = state.db.collection("sessions").doc(uid);
+      clearRemote = ref
+        .get()
+        .then(function (doc) {
+          if (
+            doc &&
+            doc.exists &&
+            (doc.data() || {}).activeSessionId === mySid
+          ) {
+            return ref.delete();
+          }
+        })
+        .catch(function () {});
+    }
+
     if (state.auth) {
-      state.auth
-        .signOut()
+      clearRemote
+        .then(function () {
+          return state.auth.signOut();
+        })
         .then(finishLogout)
         .catch(function (err) {
           setTimeout(function () {
@@ -551,6 +857,7 @@
 
     if (el.errorBackBtn) {
       el.errorBackBtn.addEventListener("click", function () {
+        state.kickedOut = false;
         showScreen("login");
         if (el.loginId) el.loginId.focus();
       });
@@ -571,8 +878,59 @@
       });
     }
 
+    if (el.confirmProceedBtn) {
+      el.confirmProceedBtn.addEventListener("click", function () {
+        var user = state.pendingUser || (state.auth && state.auth.currentUser);
+        if (!user) {
+          state.busy = false;
+          state.pendingUser = null;
+          showScreen("login");
+          return;
+        }
+        var t0 = Date.now();
+        showBuffer(
+          "Switching device...",
+          "Signing out previous device and starting your session",
+        );
+        completeSignIn(user, t0).catch(function (err) {
+          state.busy = false;
+          state.pendingUser = null;
+          var info = friendlyAuthError(err);
+          showSidePopup(info.title, info.msg, "error");
+          showErrorScreen(info.title, info.msg, info.code);
+        });
+      });
+    }
+
+    if (el.confirmCancelBtn) {
+      el.confirmCancelBtn.addEventListener("click", function () {
+        state.pendingUser = null;
+        state.loggingOut = true;
+        var finishCancel = function () {
+          state.busy = false;
+          state.loggingOut = false;
+          state.user = null;
+          updateProfileDetails(null);
+          resetLoginInputs();
+          showScreen("login");
+          showSidePopup(
+            "Sign-in cancelled",
+            "Your previous device remains signed in.",
+            "info",
+          );
+          if (el.loginId) el.loginId.focus();
+        };
+        if (state.auth && state.auth.currentUser) {
+          state.auth.signOut().then(finishCancel, finishCancel);
+        } else {
+          finishCancel();
+        }
+      });
+    }
+
     if (el.returnLoginBtn) {
       el.returnLoginBtn.addEventListener("click", function () {
+        state.kickedOut = false;
         showScreen("login");
         if (el.loginId) el.loginId.focus();
       });
@@ -658,22 +1016,36 @@
 
     state.auth.onAuthStateChanged(
       function (user) {
-        if (state.busy) return; // handled by active login/logout transition
+        if (state.busy) return; // handled by active login/logout/kick transition
         var delay = firstResolved ? 0 : minWait(t0);
         firstResolved = true;
-        setTimeout(function () {
-          state.user = user;
-          updateProfileDetails(user);
-          if (user) {
-            showScreen("app");
-          } else if (
-            !state.loggingOut &&
-            screens.logout.hidden &&
-            screens.error.hidden
-          ) {
-            showScreen("login");
-          }
-        }, delay);
+        if (user) {
+          state.kickedOut = false;
+          verifyAndWatchSession(user).then(function (ok) {
+            if (!ok) return;
+            setTimeout(function () {
+              if (state.kickedOut || state.loggingOut) return;
+              state.user = user;
+              updateProfileDetails(user);
+              showScreen("app");
+            }, minWait(t0));
+          });
+        } else {
+          stopSessionWatch();
+          setTimeout(function () {
+            state.user = null;
+            updateProfileDetails(null);
+            if (
+              !state.kickedOut &&
+              !state.loggingOut &&
+              screens.logout.hidden &&
+              screens.error.hidden &&
+              screens.confirm.hidden
+            ) {
+              showScreen("login");
+            }
+          }, delay);
+        }
       },
       function (err) {
         var info = friendlyAuthError(err);
