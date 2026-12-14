@@ -429,6 +429,11 @@ code {
   color: var(--bad);
   border: 1px solid #f3c0bb;
 }
+.auth-status-badge.warning {
+  background: #fef3c7;
+  color: #b45309;
+  border: 1px solid #f59e0b;
+}
 
 .error-code {
   display: inline-block;
@@ -439,6 +444,13 @@ code {
   color: var(--bad);
   font-size: 12px;
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+.error-code.warning {
+  background: #fef3c7;
+  color: #92400e;
+  font-family: inherit;
+  font-weight: 600;
+  padding: 5px 12px;
 }
 
 .auth-actions {
@@ -487,6 +499,9 @@ code {
 .side-popup.success {
   border-left-color: var(--ok);
 }
+.side-popup.warning {
+  border-left-color: #d97706;
+}
 .side-popup.closing {
   opacity: 0;
   transform: translateX(18px);
@@ -523,6 +538,10 @@ code {
 .side-popup.success .sp-icon {
   background: var(--accent-soft);
   color: var(--ok);
+}
+.side-popup.warning .sp-icon {
+  background: #fef3c7;
+  color: #b45309;
 }
 
 .sp-body {
@@ -733,11 +752,14 @@ input:hover {
   border-color: #9ec8ae;
 }
 select:focus,
-input:focus,
-button:focus-visible {
+input:focus {
   outline: 2px solid var(--accent);
   outline-offset: 1px;
   background: #ffffff;
+}
+button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
 }
 .row2 {
   display: grid;
