@@ -4,9 +4,9 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Crane Lift Planner</title>
-  <link rel="stylesheet" href="css/style.css">
   <link rel="icon" type="image/x-icon" href="favicon.ico">
   <link rel="shortcut icon" href="favicon.ico">
+  <link rel="stylesheet" href="css/style.css">
 </head>
 <body>
   <!-- Side popup stack (errors & auth notifications) -->
@@ -96,45 +96,64 @@
     </div>
 
     <main class="layout">
-      <!-- Left column: stays fixed on desktop while the right column scrolls -->
-      <aside class="card inputs" id="inputs" aria-labelledby="inTitle">
-        <h2 id="inTitle">Lift inputs</h2>
-        <p class="hint">Only the crane is required. Leave anything you don't know as <em>Any</em> or blank and you still get every matching result.</p>
+      <div id="inputsBackdrop" class="inputs-backdrop" hidden></div>
+      <div id="inputsSlot" class="inputs-slot">
+        <!-- Left column: stays fixed on desktop while the right column scrolls -->
+        <aside class="card inputs" id="inputs" aria-labelledby="inTitle">
+          <div id="inputsHead" class="inputs-head">
+            <button id="inputsToggle" type="button" class="inputs-toggle" aria-expanded="true" aria-controls="inputsBody" aria-label="Toggle lift inputs">
+              <svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+                <path class="hb-line hb-1" d="M3 5h14"/>
+                <path class="hb-line hb-2" d="M3 10h14"/>
+                <path class="hb-line hb-3" d="M3 15h14"/>
+              </svg>
+            </button>
+            <h2 id="inTitle">Lift inputs</h2>
+          </div>
+          <div id="inputsBody" class="inputs-body">
+            <div class="inputs-body-inner">
+              <p class="hint">Only the crane is required. Leave anything you don't know as <em>Any</em> or blank and you still get every matching result.</p>
 
-        <label>Crane model
-          <select id="crane" autocomplete="off"></select>
-        </label>
-        <label>Configuration
-          <select id="config" autocomplete="off"></select>
-        </label>
-        <label>Attachment
-          <select id="att" autocomplete="off"></select>
-        </label>
-        <div class="row2">
-          <label>Main boom (m)
-            <select id="boom" autocomplete="off"></select>
-          </label>
-          <label>Jib (m)
-            <select id="jib" autocomplete="off"></select>
-          </label>
-        </div>
-        <div class="row2">
-          <label>Jib offset (&deg;)
-            <select id="off" autocomplete="off"></select>
-          </label>
-          <label>Boom angle (&deg;)
-            <input id="angle" type="number" inputmode="decimal" min="0" max="90" step="0.1" autocomplete="off" placeholder="optional">
-          </label>
-        </div>
-        <label>Working radius (m)
-          <input id="radius" type="number" inputmode="decimal" min="0" step="0.1" autocomplete="off" placeholder="optional">
-        </label>
-        <button id="reset" type="button" class="btn ghost">Reset inputs</button>
-        <div id="craneSummary" class="crane-summary" aria-label="Selected crane overview"></div>
+              <label>Crane model
+                <select id="crane" autocomplete="off"></select>
+              </label>
+              <label>Configuration
+                <select id="config" autocomplete="off"></select>
+              </label>
+              <label>Attachment
+                <select id="att" autocomplete="off"></select>
+              </label>
+              <div class="row2">
+                <label>Main boom (m)
+                  <select id="boom" autocomplete="off"></select>
+                </label>
+                <label>Jib (m)
+                  <select id="jib" autocomplete="off"></select>
+                </label>
+              </div>
+              <div class="row2">
+                <label>Jib offset (&deg;)
+                  <select id="off" autocomplete="off"></select>
+                </label>
+                <label>Boom angle (&deg;)
+                  <input id="angle" type="number" inputmode="decimal" min="0" max="90" step="0.1" autocomplete="off" placeholder="optional">
+                </label>
+              </div>
+              <label>Working radius (m)
+                <input id="radius" type="number" inputmode="decimal" min="0" step="0.1" autocomplete="off" placeholder="optional">
+              </label>
+              <button id="reset" type="button" class="btn ghost">Reset inputs</button>
+              <div id="craneSummary" class="crane-summary" aria-label="Selected crane overview"></div>
+            </div>
+          </div>
 
-        <div id="profileWrap" class="profile-wrap">
-          <button id="profileBtn" type="button" class="profile-btn" aria-haspopup="true" aria-expanded="false" aria-label="Open profile and website details">
-            <span class="profile-avatar" id="profileAvatarTxt" aria-hidden="true">CR</span>
+          <div id="inputsDragger" class="inputs-dragger" role="button" tabindex="0" aria-label="Drag up to close or drag down to open lift inputs">
+            <span class="inputs-dragger-bar" aria-hidden="true"></span>
+          </div>
+
+          <div id="profileWrap" class="profile-wrap">
+            <button id="profileBtn" type="button" class="profile-btn" aria-haspopup="true" aria-expanded="false" aria-label="Open profile and website details">
+              <span class="profile-avatar" id="profileAvatarTxt" aria-hidden="true">C</span>
             <span class="profile-btn-meta">
               <strong id="profileBtnName">Operator</strong>
               <span>Account &amp; details</span>
@@ -170,7 +189,8 @@
             </div>
           </div>
         </div>
-      </aside>
+        </aside>
+      </div>
 
       <!-- Right column: scrolls -->
       <div class="content">
