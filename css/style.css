@@ -604,16 +604,7 @@ select:focus, input:focus, button:focus-visible {
   margin-top: 3px;
 }
 .native-select {
-  position: absolute !important;
-  width: 1px !important;
-  height: 1px !important;
-  padding: 0 !important;
-  margin: -1px !important;
-  overflow: hidden !important;
-  clip: rect(0 0 0 0) !important;
-  white-space: nowrap !important;
-  border: 0 !important;
-  pointer-events: none !important;
+  display: none;
 }
 .csel-btn {
   width: 100%;
@@ -785,7 +776,7 @@ select:focus, input:focus, button:focus-visible {
 .tile.swl.none { background: #fdecea; border-color: #f3c0bb; }
 .tile.swl.none b { color: var(--bad); }
 
-.notes { font-size: 13px; margin-bottom: 6px; }
+.notes { font-size: 13px; margin: 8px 0 4px; }
 .notes p { margin: 3px 0; padding: 5px 9px; border-radius: 6px; background: #f4f8f5; color: #2d553d; border: 1px solid #dde9e0; }
 .notes p.bad { background: #fdecea; color: var(--bad); border-color: #f3c0bb; }
 
@@ -813,7 +804,7 @@ select:focus, input:focus, button:focus-visible {
   margin: 0;
   flex: 1 1 260px;
 }
-.controls input[type="range"] { flex: 1; margin: 0; accent-color: var(--accent); }
+.controls input[type="range"] { flex: 1; margin: 0; accent-color: var(--accent); touch-action: none; }
 .controls output { min-width: 62px; font-weight: 700; color: var(--ink); }
 
 #curve { display: block; width: 100%; max-width: 680px; height: auto; }
