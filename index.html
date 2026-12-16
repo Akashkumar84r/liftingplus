@@ -153,11 +153,96 @@
                   <input id="angle" type="number" inputmode="decimal" min="0" max="90" step="0.1" autocomplete="off" placeholder="optional">
                 </label>
               </div>
-              <label>Working radius (m)
-                <input id="radius" type="number" inputmode="decimal" min="0" step="0.1" autocomplete="off" placeholder="optional">
-              </label>
-              <button id="reset" type="button" class="btn ghost">Reset inputs</button>
-              <div id="craneSummary" class="crane-summary" aria-label="Selected crane overview"></div>
+              <div class="row2">
+                <label>Working radius (m)
+                  <input id="radius" type="number" inputmode="decimal" min="0" step="0.1" autocomplete="off" placeholder="optional">
+                </label>
+                <label>Total load (t)
+                  <input id="loadWeight" type="number" inputmode="decimal" min="0" step="0.1" autocomplete="off" placeholder="load + rigging">
+                </label>
+              </div>
+
+              <div class="in-sec env-box" aria-label="Load type and dimensions">
+                <button id="loadToggleBtn" type="button" class="env-toggle" aria-expanded="false" aria-controls="loadPanel">
+                  <span>Load type</span>
+                  <span id="loadBadge" class="env-badge">Box</span>
+                </button>
+                <div id="loadPanel" class="env-panel" hidden>
+                  <label>Select load shape
+                    <select id="loadType" autocomplete="off">
+                      <option value="box" selected>Box</option>
+                      <option value="pipe">Pipe</option>
+                      <option value="duct">Duct</option>
+                      <option value="tank">Cylinder / Tank</option>
+                      <option value="beam">Steel Beam</option>
+                      <option value="container">Container / Skid</option>
+                    </select>
+                  </label>
+                  <div class="row3">
+                    <label id="loadLenWrap">Length (m)
+                      <input id="loadLen" type="number" inputmode="decimal" min="0.1" step="0.1" autocomplete="off" placeholder="e.g. 2.4">
+                    </label>
+                    <label id="loadWidWrap">Width (m)
+                      <input id="loadWid" type="number" inputmode="decimal" min="0.1" step="0.1" autocomplete="off" placeholder="e.g. 1.6">
+                    </label>
+                    <label id="loadHeiWrap">Height (m)
+                      <input id="loadHei" type="number" inputmode="decimal" min="0.1" step="0.1" autocomplete="off" placeholder="e.g. 1.5">
+                    </label>
+                    <label id="loadDiaWrap" hidden>Diameter
+                      <input id="loadDia" type="number" inputmode="decimal" min="1" step="1" autocomplete="off" placeholder="e.g. 600">
+                    </label>
+                    <label id="loadUnitWrap" hidden>Unit
+                      <select id="loadDiaUnit" autocomplete="off">
+                        <option value="mm" selected>mm</option>
+                        <option value="inch">inch</option>
+                      </select>
+                    </label>
+                  </div>
+                  <label id="pipeCountWrap" hidden>No. of pipes
+                    <input id="pipeCount" type="number" inputmode="numeric" min="1" max="50" step="1" autocomplete="off" value="1">
+                  </label>
+                </div>
+              </div>
+
+              <div class="in-sec env-box" aria-label="Site environment">
+                <button id="envToggleBtn" type="button" class="env-toggle" aria-expanded="false" aria-controls="envPanel">
+                  <span>Change environment</span>
+                  <span id="envBadge" class="env-badge">Open site</span>
+                </button>
+                <div id="envPanel" class="env-panel" hidden>
+                  <label>Structure type
+                    <select id="envType" autocomplete="off">
+                      <option value="building" selected>Building</option>
+                      <option value="tower">Tower / Vessel</option>
+                      <option value="rack">Pipe Rack / Bridge</option>
+                      <option value="wall">Wall / Parapet</option>
+                    </select>
+                  </label>
+                  <div class="row2">
+                    <label>Height (m)
+                      <input id="envHeight" type="number" inputmode="decimal" min="0.5" step="0.5" autocomplete="off" placeholder="e.g. 18">
+                    </label>
+                    <label>Width (m)
+                      <input id="envWidth" type="number" inputmode="decimal" min="0.5" step="0.5" autocomplete="off" placeholder="auto">
+                    </label>
+                  </div>
+                  <div class="row2">
+                    <label>Target radius (m)
+                      <input id="envRadius" type="number" inputmode="decimal" min="0.5" step="0.1" autocomplete="off" placeholder="landing R">
+                    </label>
+                    <label>Pick radius (m)
+                      <input id="envPickRadius" type="number" inputmode="decimal" min="0.5" step="0.1" autocomplete="off" placeholder="auto">
+                    </label>
+                  </div>
+                  <p class="env-hint">Structure locks at target radius so the load lands safely inside the roof, even if boom moves later.</p>
+                  <div class="env-actions">
+                    <button id="envSaveBtn" type="button" class="btn">Save environment</button>
+                    <button id="envClearBtn" type="button" class="btn ghost" hidden>Clear</button>
+                  </div>
+                </div>
+              </div>
+
+              <button id="reset" type="button" class="btn warn-outline">Reset inputs</button>
             </div>
           </div>
 
@@ -199,6 +284,7 @@
             </div>
 
             <div class="pm-actions">
+              <button id="printPlan" type="button" class="btn ghost full">Print / Save PDF</button>
               <button id="profileAuthBtn" type="button" class="btn danger-outline full">Log out</button>
             </div>
           </div>
@@ -206,30 +292,40 @@
         </aside>
       </div>
 
-      <!-- Right column: scrolls -->
+      <!-- Right / Sticky live readout values (pinned on desktop right side, inline above diagram on tablet/mobile) -->
+      <aside id="readoutCard" class="card readout-card" aria-label="Live lift values">
+        <h2 class="rc-title">Live lift values</h2>
+        <div id="readout" class="readout"></div>
+        <div id="craneSummary" class="crane-summary" aria-label="Selected crane overview"></div>
+      </aside>
+
+      <!-- Center column: scrolls -->
       <div class="content">
         <section class="card stage" aria-label="Crane diagram">
-          <div id="readout" class="readout"></div>
-          <svg id="diagram" viewBox="0 0 1000 500" role="img" aria-label="Crane side view diagram">
-            <defs>
-              <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
-                <stop offset="0" stop-color="#edf6f0"/>
-                <stop offset="1" stop-color="#fbfdfb"/>
-              </linearGradient>
-            </defs>
-            <g id="scene"></g>
-          </svg>
+          <div class="diagram-row">
+            <svg id="diagram" viewBox="0 0 1000 500" role="img" aria-label="Crane side view diagram">
+              <defs>
+                <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0" stop-color="#edf6f0"/>
+                  <stop offset="1" stop-color="#fbfdfb"/>
+                </linearGradient>
+              </defs>
+              <g id="scene"></g>
+            </svg>
+            <div class="hoist-panel" aria-label="Sling hoist elevation lever">
+              <div id="hoistTrack" class="hp-track" role="slider" tabindex="0" aria-label="Load elevation lever" aria-valuemin="0" aria-valuemax="30" aria-valuenow="0">
+                <div id="hoistFill" class="hp-fill"></div>
+                <div id="hoistKnob" class="hp-knob"></div>
+              </div>
+            </div>
+          </div>
           <div class="controls">
             <button id="play" type="button" class="btn">&#9654; Play chart</button>
+            <button id="playLift" type="button" class="btn ghost">&#9654; Play lift</button>
             <label class="sl"><span id="sliderLbl">Radius</span>
               <input id="slider" type="range" min="0" max="10" step="0.1" value="0">
               <output id="sliderOut">&ndash;</output>
             </label>
-          </div>
-          <div id="notes" class="notes"></div>
-          <div class="curveWrap">
-            <h3 id="curveTitle">Capacity vs radius</h3>
-            <svg id="curve" viewBox="0 0 640 262" role="img" aria-label="Capacity versus radius chart"></svg>
           </div>
         </section>
 
@@ -246,6 +342,14 @@
             </table>
           </div>
         </section>
+
+        <section class="card stage-details" aria-label="Details and capacity chart">
+          <div id="notes" class="notes"></div>
+          <div class="curveWrap">
+            <h3 id="curveTitle">Capacity vs radius</h3>
+            <svg id="curve" viewBox="0 0 640 262" role="img" aria-label="Capacity versus radius chart"></svg>
+          </div>
+        </section>
       </div>
     </main>
 
@@ -255,15 +359,40 @@
       <p class="foot-sub">&copy; 2026 Akash Kumar Sahu &middot; 2026 Build</p>
     </footer>
 
+    <!-- Reset inputs confirmation dialog -->
+    <div id="resetModal" class="reset-modal" role="alertdialog" aria-modal="true" aria-labelledby="resetModalTitle" aria-describedby="resetModalMsg" hidden>
+      <div class="auth-card auth-center">
+        <div class="auth-status-badge warning" aria-hidden="true">&#9888;</div>
+        <h2 id="resetModalTitle">Reset lift inputs?</h2>
+        <p id="resetModalMsg" class="auth-sub">All filters, radius/angle, load dimensions, and saved structure environment for the current crane will be cleared.</p>
+        <div class="auth-actions">
+          <button id="resetConfirmBtn" type="button" class="btn warn">Yes, Reset</button>
+          <button id="resetCancelBtn" type="button" class="btn ghost">Cancel</button>
+        </div>
+      </div>
+    </div>
+
     <!-- Mobile only: live summary bar, tap to jump back to the inputs -->
     <button id="miniBar" class="miniBar" type="button" aria-label="Show lift inputs" hidden>
-      <span class="mb"><i>SWL</i><b id="mbSwl">&ndash;</b></span>
-      <span class="mb"><i>Radius</i><b id="mbR">&ndash;</b></span>
-      <span class="mb"><i>Boom</i><b id="mbB">&ndash;</b></span>
-      <span class="mb"><i>Angle</i><b id="mbA">&ndash;</b></span>
-      <span class="mbGo" aria-hidden="true">&#9650; Inputs</span>
+      <span class="mb-grid">
+        <span class="mb"><i>SWL</i><b id="mbSwl">&ndash;</b></span>
+        <span class="mb"><i>Load</i><b id="mbLoad">&ndash;</b></span>
+        <span class="mb"><i>Radius</i><b id="mbR">&ndash;</b></span>
+        <span class="mb"><i>Tip H</i><b id="mbH">&ndash;</b></span>
+        <span class="mb mb-sub"><i>Boom</i><b id="mbB">&ndash;</b></span>
+        <span class="mb mb-sub"><i>Jib</i><b id="mbJ">&ndash;</b></span>
+        <span class="mb mb-sub"><i>Angle</i><b id="mbA">&ndash;</b></span>
+        <span class="mb mb-sub"><i>Elev</i><b id="mbE">&ndash;</b></span>
+      </span>
+      <span class="mb-right">
+        <span id="mbStatus" class="mb-status" hidden></span>
+        <span class="mbGo" aria-hidden="true">&#9650; Inputs</span>
+      </span>
     </button>
   </div>
+
+  <!-- Print / Save PDF Lift Plan Sheet (visible only when printing) -->
+  <section id="printSheet" class="print-sheet" aria-hidden="true"></section>
 
   <!-- Firebase App + Auth + Firestore (compat SDK works in static HTML without a bundler) -->
   <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
