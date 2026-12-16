@@ -151,16 +151,121 @@
       "</p></div>" +
       '<button type="button" class="sp-close" aria-label="Dismiss notification">&times;</button>';
 
-    var remove = function () {
+    var autoTimer = null;
+    var remove = function (tx, ty) {
       if (!item.parentNode) return;
-      item.classList.add("closing");
+      clearTimeout(autoTimer);
+      item.classList.remove("is-swiping");
+      if (tx != null || ty != null) {
+        item.style.opacity = "0";
+        item.style.transform =
+          "translate3d(" + (tx || 0) + "px," + (ty || 0) + "px,0)";
+      } else {
+        item.classList.add("closing");
+      }
       setTimeout(function () {
         if (item.parentNode) item.parentNode.removeChild(item);
       }, 220);
     };
-    item.querySelector(".sp-close").addEventListener("click", remove);
+    item.querySelector(".sp-close").addEventListener("click", function () {
+      remove();
+    });
+
+    // Mobile swipe-to-dismiss (left, right, or upward)
+    var sw = null;
+    item.addEventListener("pointerdown", function (ev) {
+      if (window.innerWidth > 900) return;
+      if (ev.button && ev.button !== 0) return;
+      if (ev.target && ev.target.closest && ev.target.closest(".sp-close"))
+        return;
+      clearTimeout(autoTimer);
+      sw = {
+        id: ev.pointerId,
+        x0: ev.clientX,
+        y0: ev.clientY,
+        lastX: ev.clientX,
+        lastY: ev.clientY,
+        lastT: performance.now(),
+        vx: 0,
+        vy: 0,
+        axis: null,
+        dx: 0,
+        dy: 0,
+      };
+      try {
+        item.setPointerCapture(ev.pointerId);
+      } catch (_) {}
+    });
+
+    item.addEventListener("pointermove", function (ev) {
+      if (!sw || ev.pointerId !== sw.id) return;
+      var rx = ev.clientX - sw.x0,
+        ry = ev.clientY - sw.y0;
+      if (!sw.axis) {
+        if (Math.abs(rx) < 6 && Math.abs(ry) < 6) return;
+        if (Math.abs(rx) >= Math.abs(ry)) sw.axis = "x";
+        else if (ry < 0) sw.axis = "y";
+        else return;
+        item.classList.add("is-swiping");
+      }
+      var now = performance.now(),
+        dt = now - sw.lastT;
+      if (dt > 4) {
+        sw.vx = 0.65 * ((ev.clientX - sw.lastX) / dt) + 0.35 * sw.vx;
+        sw.vy = 0.65 * ((ev.clientY - sw.lastY) / dt) + 0.35 * sw.vy;
+        sw.lastX = ev.clientX;
+        sw.lastY = ev.clientY;
+        sw.lastT = now;
+      }
+      if (sw.axis === "x") {
+        sw.dx = rx;
+        sw.dy = 0;
+        var w = item.offsetWidth || 300;
+        item.style.transform = "translate3d(" + rx.toFixed(1) + "px,0,0)";
+        item.style.opacity = String(
+          Math.max(0.15, 1 - Math.abs(rx) / (w * 0.75)).toFixed(3),
+        );
+      } else {
+        sw.dx = 0;
+        sw.dy = Math.min(0, ry);
+        var h = item.offsetHeight || 64;
+        item.style.transform = "translate3d(0," + sw.dy.toFixed(1) + "px,0)";
+        item.style.opacity = String(
+          Math.max(0.15, 1 - Math.abs(sw.dy) / (h * 1.1)).toFixed(3),
+        );
+      }
+    });
+
+    var endSwipe = function (ev) {
+      if (!sw || ev.pointerId !== sw.id) return;
+      var s = sw;
+      sw = null;
+      try {
+        if (item.hasPointerCapture(ev.pointerId))
+          item.releasePointerCapture(ev.pointerId);
+      } catch (_) {}
+      item.classList.remove("is-swiping");
+      if (s.axis === "x") {
+        var w = item.offsetWidth || 300;
+        if (Math.abs(s.dx) > w * 0.28 || Math.abs(s.vx) > 0.35) {
+          remove((s.dx >= 0 ? 1 : -1) * Math.max(w * 1.1, 260), 0);
+          return;
+        }
+      } else if (s.axis === "y") {
+        if (-s.dy > 28 || s.vy < -0.28) {
+          remove(0, -((item.offsetHeight || 70) + 40));
+          return;
+        }
+      }
+      item.style.transform = "";
+      item.style.opacity = "";
+      autoTimer = setTimeout(remove, 4500);
+    };
+    item.addEventListener("pointerup", endSwipe);
+    item.addEventListener("pointercancel", endSwipe);
+
     el.sidePopupStack.appendChild(item);
-    setTimeout(remove, 5500);
+    autoTimer = setTimeout(remove, 5500);
   }
 
   /* ------------------------------------------------------------------ */
